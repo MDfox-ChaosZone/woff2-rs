@@ -2,6 +2,44 @@ use woff2_rs::{EncodeOptions, Error, Limits, decode, decode_with_limits, encode_
 const TTF: &[u8] = include_bytes!("fixtures/Abel-Regular.ttf");
 const OTF: &[u8] = include_bytes!("fixtures/SourceCodePro-Regular.otf");
 const GOOGLE: &[u8] = include_bytes!("fixtures/Abel.google.woff2");
+
+#[test]
+fn decode_external_short_loca_at_maximum_offset() {
+    use ttf_parser::{Face, GlyphId, Tag};
+
+    let restored = decode(include_bytes!("fixtures/short-loca-max.woff2")).unwrap();
+    let face = Face::parse(&restored, 0).unwrap();
+    let raw = face.raw_face();
+    let head = raw.table(Tag::from_bytes(b"head")).unwrap();
+    assert_eq!(&head[50..52], &[0, 0], "preserve the declared short format");
+    let loca = raw.table(Tag::from_bytes(b"loca")).unwrap();
+    let glyf = raw.table(Tag::from_bytes(b"glyf")).unwrap();
+    assert_eq!(loca.len(), (usize::from(face.number_of_glyphs()) + 1) * 2);
+    assert_eq!(glyf.len(), 131070);
+
+    // Empty .notdef, 5955 squares and three triangles. The last offset
+    // reaches the largest address expressible in the short format.
+    let mut end = 0usize;
+    assert_eq!(loca[..2], [0, 0]);
+    for (id, offset) in loca[2..].chunks_exact(2).enumerate() {
+        end += match id {
+            0 => 0,
+            1..=5955 => 22,
+            _ => 20,
+        };
+        assert_eq!(
+            usize::from(u16::from_be_bytes([offset[0], offset[1]])) * 2,
+            end
+        );
+    }
+    assert_eq!(end, glyf.len());
+    assert_eq!(face.glyph_index('B'), Some(GlyphId(5958)));
+    let bounds = face.glyph_bounding_box(GlyphId(5958)).unwrap();
+    assert_eq!(
+        (bounds.x_min, bounds.y_min, bounds.x_max, bounds.y_max),
+        (0, 0, 64, 64)
+    );
+}
 fn fast(font: &[u8]) -> Vec<u8> {
     encode_with_options(
         font,

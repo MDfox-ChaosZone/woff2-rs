@@ -335,11 +335,21 @@ pub fn decode(data: &[u8], n: usize, original_loca: usize, max: usize) -> Result
             g.extend(code.take(usize::from(len))?);
             coords.append(&mut g);
         }
-        let end = crate::binary::align4(
-            glyf.len()
-                .checked_add(g.len())
-                .ok_or(Error::LimitExceeded)?,
-        )?;
+        let unpadded = glyf
+            .len()
+            .checked_add(g.len())
+            .ok_or(Error::LimitExceeded)?;
+        let end = if format == 0 {
+            // Short loca entries count two-byte words. Aligning every glyph
+            // to four bytes can make a legal short table appear too large.
+            let words = unpadded.div_ceil(2);
+            if words > usize::from(u16::MAX) {
+                return Err(Error::InvalidData);
+            }
+            words * 2
+        } else {
+            crate::binary::align4(unpadded)?
+        };
         limit(end, max)?;
         glyf.extend(g);
         glyf.resize(end, 0);
@@ -351,12 +361,11 @@ pub fn decode(data: &[u8], n: usize, original_loca: usize, max: usize) -> Result
         return Err(Error::InvalidData);
     }
     offsets.push(glyf.len());
-    let format = if glyf.len() > 131070 { 1 } else { format };
     if glyf.is_empty() {
         limit(1, max)?;
         glyf.push(0);
     }
-    let mut loca = Vec::new();
+    let mut loca = Vec::with_capacity(original_loca);
     for o in offsets {
         if format == 0 {
             loca.extend(((o / 2) as u16).to_be_bytes())
