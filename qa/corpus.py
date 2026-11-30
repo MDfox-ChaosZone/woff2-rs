@@ -39,11 +39,9 @@ FONTS = {
 def fetch():
     DATA.mkdir(parents=True, exist_ok=True)
     manifest = Path(__file__).with_name("SHA256SUMS")
-    expected = (
-        dict(line.split()[::-1] for line in manifest.read_text().splitlines())
-        if manifest.exists()
-        else {}
-    )
+    expected = dict(line.split()[::-1] for line in manifest.read_text().splitlines())
+    if expected.keys() != FONTS.keys():
+        raise ValueError("Corpus manifest and sample list disagree")
     for name, (repo, revision, path) in FONTS.items():
         dest = DATA / name
         if not dest.exists():
@@ -55,7 +53,7 @@ def fetch():
                 data = response.read()
             dest.write_bytes(data)
         digest = hashlib.sha256(dest.read_bytes()).hexdigest()
-        if expected and expected.get(name) != digest:
+        if expected[name] != digest:
             raise ValueError(f"Hash mismatch for {name}")
         print(digest, name, flush=True)
 
