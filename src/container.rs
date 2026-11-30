@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod tests;
 use crate::{
     EncodeOptions, Error, Limits, Result,
     binary::{Reader, align4, limit, put128, word_at},
@@ -103,7 +105,8 @@ fn inflate(input: &[u8], size: usize) -> Result<Vec<u8>> {
             brotli::BrotliResult::ResultSuccess if available == 0 && out.len() == size => {
                 return Ok(out);
             }
-            brotli::BrotliResult::NeedsMoreOutput if written > 0 && out.len() < size => {}
+            // A stream may consume its final marker on the next call.
+            brotli::BrotliResult::NeedsMoreOutput if written > 0 => {}
             _ => return Err(Error::InvalidData),
         }
     }
