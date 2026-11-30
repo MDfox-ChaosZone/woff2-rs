@@ -1,0 +1,287 @@
+use crate::{
+    EncodeOptions, Error, Limits, Result,
+    binary::{Reader, align4, limit, put128, word_at},
+    glyph, metrics,
+    sfnt::{self, Tables, Tag, table},
+};
+use brotli::enc::{BrotliEncoderParams, StandardAlloc, backward_references::BrotliEncoderMode};
+use std::collections::BTreeSet;
+use std::io::{self, Write};
+const KNOWN:&[u8;252]=b"cmapheadhheahmtxmaxpnameOS/2postcvt fpgmglyflocaprepCFF VORGEBDTEBLCgasphdmxkernLTSHPCLTVDMXvheavmtxBASEGDEFGPOSGSUBEBSCJSTFMATHCBDTCBLCCOLRCPALSVG sbixacntavarbdatblocbslncvarfdscfeatfmtxfvargvarhstyjustlcarmortmorxopbdproptrakZapfSilfGlatGlocFeatSill";
+
+struct Entry {
+    tag: Tag,
+    orig: usize,
+    length: usize,
+    transformed: bool,
+}
+fn read_entry(r: &mut Reader<'_>) -> Result<Entry> {
+    let f = r.byte()?;
+    let index = usize::from(f & 63);
+    let tag = if index == 63 {
+        r.arr()?
+    } else {
+        Reader(&KNOWN[index * 4..]).arr()?
+    };
+    let transformed = match (&tag, f >> 6) {
+        (b"glyf" | b"loca", 0) | (b"hmtx", 1) => true,
+        (b"glyf" | b"loca", 3) => false,
+        (b"glyf" | b"loca", _) => return Err(Error::InvalidData),
+        (_, 0) => false,
+        _ => return Err(Error::InvalidData),
+    };
+    let orig = r.base128()?;
+    let length = if transformed { r.base128()? } else { orig };
+    if transformed && tag == *b"loca" && length != 0 {
+        return Err(Error::InvalidData);
+    }
+    Ok(Entry {
+        tag,
+        orig,
+        length,
+        transformed,
+    })
+}
+fn check_blocks(
+    data: &[u8],
+    mut end: usize,
+    meta: (usize, usize, usize),
+    private: (usize, usize),
+) -> Result<()> {
+    if (meta.0 == 0) != (meta.2 == 0) {
+        return Err(Error::InvalidData);
+    }
+    for (off, len) in [(meta.0, meta.1), private] {
+        if off == 0 && len == 0 {
+            continue;
+        }
+        if off != align4(end)?
+            || len == 0
+            || data.get(end..off).is_none_or(|p| p.iter().any(|&b| b != 0))
+        {
+            return Err(Error::InvalidData);
+        }
+        end = off
+            .checked_add(len)
+            .filter(|n| *n <= data.len())
+            .ok_or(Error::InvalidData)?;
+    }
+    if (private.0 != 0 && end != data.len())
+        || data.len() > align4(end)?
+        || data[end..].iter().any(|&b| b != 0)
+    {
+        return Err(Error::InvalidData);
+    }
+    Ok(())
+}
+fn inflate(input: &[u8], size: usize) -> Result<Vec<u8>> {
+    let alloc = StandardAlloc::default();
+    let mut state = brotli::BrotliState::new_strict(alloc, alloc, alloc);
+    let mut out = vec![0; size];
+    let mut available = input.len();
+    let mut written = 0;
+    let mut input_offset = 0;
+    let mut output_space = size;
+    let mut total_out = 0;
+    let result = brotli::BrotliDecompressStream(
+        &mut available,
+        &mut input_offset,
+        input,
+        &mut output_space,
+        &mut written,
+        &mut out,
+        &mut total_out,
+        &mut state,
+    );
+    if !matches!(result, brotli::BrotliResult::ResultSuccess) || available != 0 || written != size {
+        return Err(Error::InvalidData);
+    }
+    Ok(out)
+}
+pub fn decode(data: &[u8], limits: &Limits) -> Result<Vec<u8>> {
+    let mut r = Reader(data);
+    if &r.arr::<4>()? != b"wOF2" {
+        return Err(Error::UnsupportedFormat);
+    }
+    let kind = sfnt::flavor(r.arr()?)?;
+    if r.long()? as usize != data.len() {
+        return Err(Error::InvalidData);
+    }
+    let n = usize::from(r.word()?);
+    if !(1..4096).contains(&n) {
+        return Err(Error::InvalidData);
+    }
+    r.take(6)?;
+    let compressed = r.long()? as usize;
+    r.take(4)?;
+    let meta = (r.long()? as usize, r.long()? as usize, r.long()? as usize);
+    let private = (r.long()? as usize, r.long()? as usize);
+    let mut entries = Vec::with_capacity(n);
+    let mut seen = BTreeSet::new();
+    let mut inflated = 0usize;
+    let mut fixed = 12 + 16 * n;
+    for _ in 0..n {
+        let e = read_entry(&mut r)?;
+        if !seen.insert(e.tag) || (e.tag == *b"loca" && !seen.contains(b"glyf")) {
+            return Err(Error::InvalidData);
+        }
+        inflated = inflated.checked_add(e.length).ok_or(Error::LimitExceeded)?;
+        if !(e.transformed && e.tag == *b"glyf") {
+            fixed = fixed
+                .checked_add(align4(e.orig)?)
+                .ok_or(Error::LimitExceeded)?;
+        }
+        entries.push(e);
+    }
+    limit(inflated, limits.intermediate)?;
+    limit(fixed, limits.decoded)?;
+    let stream = r.take(compressed)?;
+    check_blocks(data, data.len() - r.0.len(), meta, private)?;
+    let bytes = inflate(stream, inflated)?;
+    let mut payload = Reader(&bytes);
+    let mut t = Tables::new();
+    let mut transformed = std::collections::BTreeMap::new();
+    for e in entries {
+        let bytes = payload.take(e.length)?;
+        if e.transformed {
+            transformed.insert(e.tag, (bytes, e.orig));
+        } else {
+            t.insert(e.tag, bytes.to_vec());
+        }
+    }
+    if transformed.contains_key(b"loca") != transformed.contains_key(b"glyf") {
+        return Err(Error::InvalidData);
+    }
+    if let Some((g, _)) = transformed.get(b"glyf") {
+        let num = usize::from(word_at(table(&t, b"maxp")?, 4)?);
+        let rebuilt = glyph::decode(g, num, transformed[b"loca"].1, limits.decoded - fixed)?;
+        let head = t
+            .get_mut(b"head")
+            .and_then(|h| h.get_mut(50..52))
+            .ok_or(Error::InvalidData)?;
+        head.copy_from_slice(&rebuilt.format.to_be_bytes());
+        t.insert(*b"glyf", rebuilt.glyf);
+        t.insert(*b"loca", rebuilt.loca);
+    }
+    if let Some(&(h, len)) = transformed.get(b"hmtx") {
+        let raw = metrics::decode(&t, h, len)?;
+        t.insert(*b"hmtx", raw);
+    }
+    sfnt::serialize(kind, t, limits.decoded)
+}
+struct LimitedOutput {
+    bytes: Vec<u8>,
+    max: usize,
+}
+impl Write for LimitedOutput {
+    fn write(&mut self, b: &[u8]) -> io::Result<usize> {
+        if b.len() > self.max - self.bytes.len() {
+            return Err(io::ErrorKind::FileTooLarge.into());
+        }
+        self.bytes.extend(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+pub fn encode(data: &[u8], options: &EncodeOptions) -> Result<Vec<u8>> {
+    let (kind, mut t) = sfnt::parse(data)?;
+    sfnt::validate(&t)?;
+    let mut converted = Tables::new();
+    let mut loca_len = None;
+    let mut total = sfnt::size(&t)?;
+    if t.contains_key(b"glyf") {
+        let xmin = metrics::x_mins(&t)?;
+        if let Some(g) = glyph::encode(&t, options.limits.intermediate)? {
+            t.get_mut(b"head").ok_or(Error::InvalidData)?[50..52]
+                .copy_from_slice(&g.format.to_be_bytes());
+            loca_len = Some((xmin.len() + 1) * (2 + 2 * usize::from(g.format)));
+            total = total - align4(t[b"glyf"].len())? - align4(t[b"loca"].len())?
+                + align4(g.restored_len)?
+                + align4(loca_len.ok_or(Error::InvalidData)?)?;
+            converted.insert(*b"glyf", g.bytes);
+            converted.insert(*b"loca", vec![]);
+        }
+        if converted.contains_key(b"glyf") && t.contains_key(b"hmtx") {
+            if let Some(h) = metrics::encode(&t, &xmin)? {
+                converted.insert(*b"hmtx", h);
+            }
+        }
+    }
+    let head = t.get_mut(b"head").ok_or(Error::InvalidData)?;
+    head[8..12].fill(0);
+    head[16] |= 8;
+    let revision: [u8; 4] = head[4..8].try_into().map_err(|_| Error::InvalidData)?;
+    let count = t.len() as u16;
+    let mut out = vec![0u8; 48];
+    let mut stream = Vec::new();
+    for (tag, bytes) in t {
+        let changed = converted.remove(&tag);
+        let version = match (&tag, changed.is_some()) {
+            (b"glyf" | b"loca", false) => 3,
+            (b"hmtx", true) => 1,
+            _ => 0,
+        };
+        let index = KNOWN.chunks_exact(4).position(|k| k == tag).unwrap_or(63);
+        out.push((version << 6) | index as u8);
+        if index == 63 {
+            out.extend(tag);
+        }
+        let original = if &tag == b"loca" {
+            loca_len.unwrap_or(bytes.len())
+        } else {
+            bytes.len()
+        };
+        put128(&mut out, original)?;
+        let content = if let Some(v) = changed {
+            put128(&mut out, v.len())?;
+            v
+        } else {
+            bytes
+        };
+        limit(
+            stream.len().saturating_add(content.len()),
+            options.limits.intermediate,
+        )?;
+        stream.extend(content);
+    }
+    let start = out.len();
+    limit(start, options.limits.encoded)?;
+    let mut writer = LimitedOutput {
+        bytes: out,
+        max: options.limits.encoded,
+    };
+    let params = BrotliEncoderParams {
+        quality: i32::from(options.quality),
+        mode: BrotliEncoderMode::BROTLI_MODE_FONT,
+        size_hint: stream.len(),
+        lgwin: 22,
+        ..Default::default()
+    };
+    brotli::BrotliCompress(&mut stream.as_slice(), &mut writer, &params).map_err(|e| {
+        if e.kind() == io::ErrorKind::FileTooLarge {
+            Error::LimitExceeded
+        } else {
+            Error::InvalidData
+        }
+    })?;
+    let mut out = writer.bytes;
+    let compressed_len = u32::try_from(out.len() - start).map_err(|_| Error::LimitExceeded)?;
+    let padded = align4(out.len())?;
+    limit(padded, options.limits.encoded)?;
+    out.resize(padded, 0);
+    let length = u32::try_from(out.len()).map_err(|_| Error::LimitExceeded)?;
+    out[..4].copy_from_slice(b"wOF2");
+    out[4..8].copy_from_slice(&kind);
+    out[8..12].copy_from_slice(&length.to_be_bytes());
+    out[12..14].copy_from_slice(&count.to_be_bytes());
+    out[16..20].copy_from_slice(
+        &u32::try_from(total)
+            .map_err(|_| Error::LimitExceeded)?
+            .to_be_bytes(),
+    );
+    out[20..24].copy_from_slice(&compressed_len.to_be_bytes());
+    out[24..28].copy_from_slice(&revision);
+    Ok(out)
+}

@@ -1,0 +1,21 @@
+[package]
+name = "woff2-rs"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Pure Rust single-font WOFF2 encoder and decoder"
+license = "MIT"
+repository = "https://github.com/MDfox-ChaosZone/woff2-rs"
+keywords = ["woff2", "opentype", "font", "compression", "wasm"]
+categories = ["compression", "encoding"]
+include = ["/src", "/examples", "/tests", "/README.md", "/VALIDATION.md", "/LICENSE", "/Cargo.toml", "/Cargo.lock"]
+
+[dependencies]
+brotli = { version = "8", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+ttf-parser = "0.25"
+
+[profile.release]
+lto = "thin"
+
