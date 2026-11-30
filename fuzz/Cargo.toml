@@ -1,0 +1,22 @@
+[package]
+name = "woff2-rs-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+woff2-rs = { path = ".." }
+
+[[bin]]
+name = "font_bytes"
+path = "font_bytes.rs"
+test = false
+doc = false
+bench = false
+

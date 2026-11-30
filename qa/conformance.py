@@ -7,6 +7,7 @@ import runpy
 import struct
 import subprocess
 import sys
+from urllib.request import urlopen
 from pathlib import Path
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.sfnt import calcChecksum
@@ -15,6 +16,7 @@ from semantics import verify
 ROOT=Path(__file__).resolve().parents[1]
 SUITE=ROOT/"target/woff2-tests"
 REV="dd31222b7fde98552efa3b2d56fb3f4bd2554e4a"
+PUBLISHED_ALT255_SHA256="78d178289158e87029969e58f5acea93a29b84ba0598de8a46d165728dc8de86"
 OUT=ROOT/"target/conformance"
 BINARY=Path(os.environ.get("CARGO_TARGET_DIR", ROOT/"target"))/"release/examples"/("convert.exe" if sys.platform=="win32" else "convert")
 
@@ -72,7 +74,7 @@ def main():
     for suite in ("AuthoringTool","Decoder","UserAgent"):
         with contextlib.redirect_stdout(io.StringIO()):
             registry=runpy.run_path(str(generators/(suite+"TestCaseGenerator.py")))["testRegistry"]
-        folder=SUITE/suite/"Tests"/"xhtml1"
+        folder=SUITE/suite/"WOFF2"/"support" if suite=="UserAgent" else SUITE/suite/"Tests"/"xhtml1"
         by_stem={}
         for path in folder.rglob("*"):
             if path.suffix in (".woff2",".otf",".ttf",".ttc",".otc"):
@@ -91,6 +93,23 @@ def main():
                             report[key]="browser interaction";continue
                         if path.read_bytes()[4:8]==b"ttcf":
                             report[key]="collection";continue
+                        if suite=="UserAgent" and name=="datatypes-alt-255uint16-001":
+                            # With FontTools 4.68 the generator emits two surplus hmtx
+                            # bytes. Run the actual published positive fixture and keep
+                            # the malformed generated variant as a separate negative.
+                            import hashlib
+                            try:
+                                TTFont(path)["hmtx"]
+                            except Exception as err:
+                                if "too much 'hmtx' table data" not in str(err): raise
+                                assert not run(path,OUT/"surplus-hmtx.sfnt")
+                                report["regression/surplus-hmtx"]="pass"
+                            revision="aa0e935e5389b71bea747de185b88f5a99c6d838"
+                            path=OUT/"published-alt255.woff2"
+                            if not path.exists():
+                                url=f"https://raw.githubusercontent.com/web-platform-tests/wpt/{revision}/css/WOFF2/support/{name}.woff2"
+                                with urlopen(url,timeout=60) as reply:path.write_bytes(reply.read())
+                            assert hashlib.sha256(path.read_bytes()).hexdigest()==PUBLISHED_ALT255_SHA256
                         result=OUT/(name+".sfnt")
                         success=run(path,result)
                         if suite=="UserAgent":

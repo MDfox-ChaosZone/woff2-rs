@@ -77,26 +77,36 @@ fn check_blocks(
 fn inflate(input: &[u8], size: usize) -> Result<Vec<u8>> {
     let alloc = StandardAlloc::default();
     let mut state = brotli::BrotliState::new_strict(alloc, alloc, alloc);
-    let mut out = vec![0; size];
+    let mut out = Vec::new();
     let mut available = input.len();
-    let mut written = 0;
     let mut input_offset = 0;
-    let mut output_space = size;
     let mut total_out = 0;
-    let result = brotli::BrotliDecompressStream(
-        &mut available,
-        &mut input_offset,
-        input,
-        &mut output_space,
-        &mut written,
-        &mut out,
-        &mut total_out,
-        &mut state,
-    );
-    if !matches!(result, brotli::BrotliResult::ResultSuccess) || available != 0 || written != size {
-        return Err(Error::InvalidData);
+    let mut chunk = [0; 16 * 1024];
+    loop {
+        let mut written = 0;
+        let mut space = chunk.len();
+        let result = brotli::BrotliDecompressStream(
+            &mut available,
+            &mut input_offset,
+            input,
+            &mut space,
+            &mut written,
+            &mut chunk,
+            &mut total_out,
+            &mut state,
+        );
+        if written > size - out.len() {
+            return Err(Error::InvalidData);
+        }
+        out.extend_from_slice(&chunk[..written]);
+        match result {
+            brotli::BrotliResult::ResultSuccess if available == 0 && out.len() == size => {
+                return Ok(out);
+            }
+            brotli::BrotliResult::NeedsMoreOutput if written > 0 && out.len() < size => {}
+            _ => return Err(Error::InvalidData),
+        }
     }
-    Ok(out)
 }
 pub fn decode(data: &[u8], limits: &Limits) -> Result<Vec<u8>> {
     let mut r = Reader(data);

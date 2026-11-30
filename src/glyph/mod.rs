@@ -1,4 +1,6 @@
 mod points;
+#[cfg(test)]
+mod tests;
 use crate::{
     Error, Result,
     binary::{Reader, limit, put255, word_at},

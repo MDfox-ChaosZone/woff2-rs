@@ -32,7 +32,7 @@ pub fn encode(t: &Tables, x: &[u16]) -> Result<Option<Vec<u8>>> {
         return Ok(None);
     }
     let omit_first = bearings[..m] == x[..m];
-    let omit_rest = m < x.len() && bearings[m..] == x[m..];
+    let omit_rest = (omit_first || m < x.len()) && bearings[m..] == x[m..];
     let flags = u8::from(omit_first) | (u8::from(omit_rest) << 1);
     if flags == 0 {
         return Ok(None);
@@ -49,7 +49,9 @@ pub fn encode(t: &Tables, x: &[u16]) -> Result<Option<Vec<u8>>> {
 pub fn decode(t: &Tables, data: &[u8], original: usize) -> Result<Vec<u8>> {
     let x = x_mins(t)?;
     let m = count(t, x.len())?;
-    if original != 2 * (m + x.len()) {
+    let reconstructed = 2 * (m + x.len());
+    // Some authoring tools retain trailing sfnt padding in origLength.
+    if original < reconstructed {
         return Err(Error::InvalidData);
     }
     let mut r = Reader(data);
@@ -58,7 +60,7 @@ pub fn decode(t: &Tables, data: &[u8], original: usize) -> Result<Vec<u8>> {
         return Err(Error::InvalidData);
     }
     let mut widths = Reader(r.take(m * 2)?);
-    let mut out = Vec::with_capacity(original);
+    let mut out = Vec::with_capacity(reconstructed);
     for (i, xmin) in x.into_iter().enumerate() {
         let mask = if i < m {
             out.extend(widths.take(2)?);
