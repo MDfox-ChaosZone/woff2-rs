@@ -1,6 +1,8 @@
 # woff2-rs
 
 [![CI](https://github.com/MDfox-ChaosZone/woff2-rs/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/MDfox-ChaosZone/woff2-rs/actions/workflows/check.yml)
+[![crates.io](https://img.shields.io/crates/v/woff2-rs.svg)](https://crates.io/crates/woff2-rs)
+[![docs.rs](https://docs.rs/woff2-rs/badge.svg)](https://docs.rs/woff2-rs/)
 [![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-93450a)](https://www.rust-lang.org/)
 [![Code license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
@@ -8,13 +10,20 @@ Compress a single TrueType or OpenType font into WOFF2 and decode WOFF2 back to 
 
 ## Installation
 
-Requires Rust 1.85 or newer. Version 0.1.0 is available from Git. Run this in your Rust project to pin the tag.
+Requires Rust 1.85 or newer. To install from [crates.io](https://crates.io/crates/woff2-rs), run this in your Rust project.
 
 ```sh
-cargo add woff2-rs --git https://github.com/MDfox-ChaosZone/woff2-rs --tag v0.1.0
+cargo add woff2-rs
 ```
 
-For a local checkout, use `cargo add --path /path/to/woff2-rs`. Import the crate in Rust as `woff2_rs`.
+You can also add the dependency directly to `Cargo.toml`.
+
+```toml
+[dependencies]
+woff2-rs = "0.1"
+```
+
+Import the crate in Rust as `woff2_rs`. For a local checkout, use `cargo add --path /path/to/woff2-rs`.
 
 ## Quick start
 
@@ -79,7 +88,7 @@ A round trip can change table order, glyph representation, checksums and padding
 
 Within 0.1.x, the four public functions, the public fields of `Limits` and `EncodeOptions`, and construction via struct literals remain compatible. New configuration that would break existing literals requires a new type or a breaking release. Match `Error` with a wildcard arm because the enum is non-exhaustive. Diagnostic text and compressed bytes can change between releases.
 
-Run `cargo doc --no-deps --open` for the API reference. See the [changelog](CHANGELOG.md) for release notes.
+Read the [API reference on docs.rs](https://docs.rs/woff2-rs/) or run `cargo doc --no-deps --open` locally. See the [changelog](CHANGELOG.md) for release notes.
 
 ## Validation
 
