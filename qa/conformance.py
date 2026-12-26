@@ -145,7 +145,7 @@ def main():
                             suite == "UserAgent"
                             and name == "datatypes-alt-255uint16-001"
                         ):
-                            # With FontTools 4.68 the generator emits two surplus hmtx
+                            # With FontTools 4.68 and 4.69 the generator emits two surplus hmtx
                             # bytes. Run the actual published positive fixture and keep
                             # the malformed generated variant as a separate negative.
                             import hashlib
