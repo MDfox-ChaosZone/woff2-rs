@@ -1,4 +1,17 @@
 //! Single-font WOFF2 compression and decompression.
+//!
+//! Convert a TrueType or OpenType font in memory. Rebuilt fonts may have
+//! different table layouts, padding and checksums. Collections are unsupported.
+//!
+//! ```
+//! # fn main() -> Result<(), woff2_rs::Error> {
+//! let source = include_bytes!("../tests/fixtures/Abel-Regular.ttf");
+//! let compressed = woff2_rs::encode(source)?;
+//! let restored = woff2_rs::decode(&compressed)?;
+//! assert_eq!(&restored[..4], &source[..4]);
+//! # Ok(())
+//! # }
+//! ```
 #![forbid(unsafe_code)]
 mod binary;
 mod container;
@@ -11,9 +24,14 @@ use std::fmt;
 /// Per-operation size limits, in bytes.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
+    /// Source bytes, for either operation (default 256 MiB).
     pub input: usize,
+    /// Output sfnt bytes, including directory and padding (default 128 MiB).
     pub decoded: usize,
+    /// Output WOFF2 bytes, including header and padding (default 512 MiB).
     pub encoded: usize,
+    /// Uncompressed WOFF2 table stream, after transforms (default 256 MiB).
+    /// These limits do not bound the total memory used by the process.
     pub intermediate: usize,
 }
 

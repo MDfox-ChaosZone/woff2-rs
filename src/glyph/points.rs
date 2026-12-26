@@ -119,14 +119,21 @@ impl Coordinates {
             | write_axis(&mut self.y, dy, 4, 32);
         self.flags.push(flag);
     }
+    fn flag_blocks(&self) -> impl Iterator<Item = &[u8]> {
+        self.flags
+            .chunk_by(|a, b| a == b)
+            .flat_map(|run| run.chunks(256))
+    }
+    pub fn encoded_len(&self) -> usize {
+        let flags: usize = self.flag_blocks().map(|block| block.len().min(2)).sum();
+        flags + self.x.len() + self.y.len()
+    }
     pub fn append(self, out: &mut Vec<u8>) {
-        for run in self.flags.chunk_by(|a, b| a == b) {
-            for block in run.chunks(256) {
-                if block.len() > 1 {
-                    out.extend([block[0] | 8, (block.len() - 1) as u8]);
-                } else {
-                    out.push(block[0]);
-                }
+        for block in self.flag_blocks() {
+            if block.len() > 1 {
+                out.extend([block[0] | 8, (block.len() - 1) as u8]);
+            } else {
+                out.push(block[0]);
             }
         }
         out.extend(self.x);
@@ -150,11 +157,14 @@ impl Bounds {
         b[3] = b[3].max(y);
         Ok(())
     }
-    pub fn bytes(&self) -> Vec<u8> {
-        self.values
-            .unwrap_or_default()
-            .into_iter()
-            .flat_map(i16::to_be_bytes)
-            .collect()
+    pub fn bytes(&self) -> [u8; 8] {
+        let mut bytes = [0; 8];
+        for (dst, value) in bytes
+            .chunks_exact_mut(2)
+            .zip(self.values.unwrap_or_default())
+        {
+            dst.copy_from_slice(&value.to_be_bytes());
+        }
+        bytes
     }
 }

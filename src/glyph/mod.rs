@@ -8,26 +8,27 @@ use crate::{
 };
 use points::{Bounds, Coordinates, axis_delta, emit_triplet, read_flags, triplet};
 
-pub fn records(t: &Tables) -> Result<Vec<&[u8]>> {
+pub fn records<'a>(t: &'a Tables<'_>) -> Result<Vec<&'a [u8]>> {
     let n = usize::from(word_at(table(t, b"maxp")?, 4)?);
     let format = word_at(table(t, b"head")?, 50)?;
     let mut r = Reader(table(t, b"loca")?);
     let g = table(t, b"glyf")?;
-    let mut offsets = Vec::with_capacity(n + 1);
-    for _ in 0..=n {
-        offsets.push(match format {
-            0 => usize::from(r.word()?) * 2,
-            1 => r.long()? as usize,
-            _ => return Err(Error::InvalidData),
-        });
-    }
-    if offsets[0] != 0 {
+    let mut offset = || match format {
+        0 => Ok(usize::from(r.word()?) * 2),
+        1 => Ok(r.long()? as usize),
+        _ => Err(Error::InvalidData),
+    };
+    let mut start = offset()?;
+    if start != 0 {
         return Err(Error::InvalidData);
     }
-    offsets
-        .windows(2)
-        .map(|w| g.get(w[0]..w[1]).ok_or(Error::InvalidData))
-        .collect()
+    let mut records = Vec::with_capacity(n);
+    for _ in 0..n {
+        let end = offset()?;
+        records.push(g.get(start..end).ok_or(Error::InvalidData)?);
+        start = end;
+    }
+    Ok(records)
 }
 fn components<'a>(r: &mut Reader<'a>, n: usize) -> Result<(&'a [u8], bool)> {
     let start = r.0;
@@ -142,9 +143,7 @@ impl Streams {
             self.boxes.extend(bbox);
         }
         put255(&mut self.glyph, instruction_length);
-        let mut point_bytes = Vec::new();
-        canonical.append(&mut point_bytes);
-        Ok(12 + 2 * contours as usize + usize::from(instruction_length) + point_bytes.len())
+        Ok(12 + 2 * contours as usize + usize::from(instruction_length) + canonical.encoded_len())
     }
 }
 pub struct Encoded {
@@ -152,8 +151,7 @@ pub struct Encoded {
     pub bytes: Vec<u8>,
     pub format: u16,
 }
-pub fn encode(t: &Tables, max: usize) -> Result<Option<Encoded>> {
-    let glyphs = records(t)?;
+pub fn encode(t: &Tables, glyphs: &[&[u8]], max: usize) -> Result<Option<Encoded>> {
     let n = glyphs.len();
     let mut s = Streams {
         bbox_map: vec![0; n.div_ceil(32) * 4],
@@ -161,7 +159,7 @@ pub fn encode(t: &Tables, max: usize) -> Result<Option<Encoded>> {
         ..Default::default()
     };
     let mut needs_null_transform = false;
-    for g in &glyphs {
+    for g in glyphs {
         if !g.is_empty() && word_at(g, 0)? == 0 {
             let mut empty = Reader(g);
             empty.word()?;

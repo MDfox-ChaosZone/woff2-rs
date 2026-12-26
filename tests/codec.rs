@@ -157,3 +157,41 @@ fn bounded_mutation_smoke() {
         };
     }
 }
+
+#[test]
+fn exact_limits_and_sfnt_checksums() {
+    for source in [TTF, OTF] {
+        let encoded = fast(source);
+        let mut opts = EncodeOptions {
+            quality: 3,
+            limits: Limits {
+                input: source.len(),
+                encoded: encoded.len(),
+                ..Default::default()
+            },
+        };
+        assert_eq!(encode_with_options(source, &opts).unwrap(), encoded);
+        opts.limits.encoded -= 1;
+        assert_eq!(
+            encode_with_options(source, &opts),
+            Err(Error::LimitExceeded)
+        );
+        let restored = decode(&encoded).unwrap();
+        assert_eq!(restored.len() % 4, 0);
+        let sum = restored.chunks_exact(4).fold(0u32, |sum, word| {
+            sum.wrapping_add(u32::from_be_bytes(word.try_into().unwrap()))
+        });
+        assert_eq!(sum, 0xb1b0afba);
+        let mut limits = Limits {
+            input: encoded.len(),
+            decoded: restored.len(),
+            ..Default::default()
+        };
+        assert_eq!(decode_with_limits(&encoded, &limits).unwrap(), restored);
+        limits.decoded -= 1;
+        assert_eq!(
+            decode_with_limits(&encoded, &limits),
+            Err(Error::LimitExceeded)
+        );
+    }
+}

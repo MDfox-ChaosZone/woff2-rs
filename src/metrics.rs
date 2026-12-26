@@ -3,22 +3,30 @@ use crate::{
     binary::{Reader, word_at},
     sfnt::{Tables, table},
 };
-pub fn x_mins(t: &Tables) -> Result<Vec<u16>> {
-    let slices = crate::glyph::records(t)?;
+pub fn x_mins(slices: &[&[u8]]) -> Result<Vec<u16>> {
     slices
         .iter()
         .map(|g| if g.is_empty() { Ok(0) } else { word_at(g, 2) })
         .collect()
 }
-fn count(t: &Tables, n: usize) -> Result<usize> {
-    let m = usize::from(word_at(table(t, b"hhea")?, 34)?);
-    if m == 0 || m > n {
-        return Err(Error::InvalidData);
+pub struct Layout {
+    glyphs: usize,
+    widths: usize,
+}
+impl Layout {
+    pub fn read(t: &Tables, glyphs: usize) -> Result<Self> {
+        let widths = usize::from(word_at(table(t, b"hhea")?, 34)?);
+        if widths == 0 || widths > glyphs {
+            return Err(Error::InvalidData);
+        }
+        Ok(Self { glyphs, widths })
     }
-    Ok(m)
+    pub fn len(&self) -> usize {
+        2 * (self.widths + self.glyphs)
+    }
 }
 pub fn encode(t: &Tables, x: &[u16]) -> Result<Option<Vec<u8>>> {
-    let m = count(t, x.len())?;
+    let m = Layout::read(t, x.len())?.widths;
     let mut r = Reader(table(t, b"hmtx")?);
     let mut widths = Vec::new();
     let mut bearings = Vec::new();
@@ -46,21 +54,16 @@ pub fn encode(t: &Tables, x: &[u16]) -> Result<Option<Vec<u8>>> {
     }
     Ok(Some(out))
 }
-pub fn decode(t: &Tables, data: &[u8], original: usize) -> Result<Vec<u8>> {
-    let x = x_mins(t)?;
-    let m = count(t, x.len())?;
-    let reconstructed = 2 * (m + x.len());
-    // Some authoring tools retain trailing sfnt padding in origLength.
-    if original < reconstructed {
-        return Err(Error::InvalidData);
-    }
+pub fn decode(t: &Tables, data: &[u8], layout: Layout) -> Result<Vec<u8>> {
+    let m = layout.widths;
     let mut r = Reader(data);
     let flags = r.byte()?;
     if !(1..=3).contains(&flags) {
         return Err(Error::InvalidData);
     }
     let mut widths = Reader(r.take(m * 2)?);
-    let mut out = Vec::with_capacity(reconstructed);
+    let x = x_mins(&crate::glyph::records(t)?)?;
+    let mut out = Vec::with_capacity(layout.len());
     for (i, xmin) in x.into_iter().enumerate() {
         let mask = if i < m {
             out.extend(widths.take(2)?);
