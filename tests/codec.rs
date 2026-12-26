@@ -195,3 +195,32 @@ fn exact_limits_and_sfnt_checksums() {
         );
     }
 }
+
+#[test]
+fn public_configuration_and_defaults() {
+    // Use exhaustive literals from a downstream crate. Adding a field would
+    // break 0.1.x callers even if its value had a sensible default.
+    let mib = 1024 * 1024;
+    let limits = Limits {
+        input: 256 * mib,
+        decoded: 128 * mib,
+        encoded: 512 * mib,
+        intermediate: 256 * mib,
+    };
+    let options = EncodeOptions {
+        quality: 11,
+        limits,
+    };
+    let defaults = EncodeOptions::default();
+    assert_eq!(defaults.quality, options.quality);
+    assert_eq!(defaults.limits.input, limits.input);
+    assert_eq!(defaults.limits.decoded, limits.decoded);
+    assert_eq!(defaults.limits.encoded, limits.encoded);
+    assert_eq!(defaults.limits.intermediate, limits.intermediate);
+    let packed = woff2_rs::encode(TTF).unwrap();
+    assert_eq!(packed, encode_with_options(TTF, &options).unwrap());
+    assert_eq!(
+        decode(&packed).unwrap(),
+        decode_with_limits(&packed, &limits).unwrap()
+    );
+}

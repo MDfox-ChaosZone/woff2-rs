@@ -1,30 +1,97 @@
 # woff2-rs
 
-A pure Rust WOFF2 encoder and decoder for individual OpenType fonts. The library accepts font bytes, uses the Rust brotli crate, and builds for native Rust and wasm32-unknown-unknown.
+[![CI](https://github.com/MDfox-ChaosZone/woff2-rs/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/MDfox-ChaosZone/woff2-rs/actions/workflows/check.yml)
+[![Rust 1.85+](https://img.shields.io/badge/rust-1.85%2B-93450a)](https://www.rust-lang.org/)
+[![Code license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-Requires Rust 1.85 or newer. To use the current checkout from another Rust project, run `cargo add --path /path/to/woff2-rs`. To install the published Git snapshot instead, use
+Compress a single TrueType or OpenType font into WOFF2 and decode WOFF2 back to TTF or OTF. The library operates on byte slices, uses the Rust `brotli` crate, and builds for native Rust and `wasm32-unknown-unknown`. It needs no C++ codec or system font installation.
+
+## Installation
+
+Requires Rust 1.85 or newer. Version 0.1.0 is available from Git. Run this in your Rust project to pin the tag.
 
 ```sh
-cargo add --git https://github.com/MDfox-ChaosZone/woff2-rs --rev fa721ec7ceb2705c9edd992b641e154299ce4228 woff2-rs
+cargo add woff2-rs --git https://github.com/MDfox-ChaosZone/woff2-rs --tag v0.1.0
 ```
 
+For a local checkout, use `cargo add --path /path/to/woff2-rs`. Import the crate in Rust as `woff2_rs`.
+
+## Quick start
+
 ```rust
-fn round_trip(ttf: &[u8]) -> Result<Vec<u8>, woff2_rs::Error> {
-    let compressed = woff2_rs::encode(ttf)?;
-    woff2_rs::decode(&compressed)
+use woff2_rs::{decode, encode};
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let original = std::fs::read("font.ttf")?;
+    let compressed = encode(&original)?;
+    std::fs::write("font.woff2", &compressed)?;
+
+    let restored = decode(&compressed)?;
+    std::fs::write("restored.ttf", restored)?;
+    Ok(())
 }
 ```
 
-To convert a file from this checkout, run the example with an input and a separate output path. The example detects WOFF2 by its signature and overwrites the destination on success.
+To try the bundled example from this repository, use separate input and output paths. The example recognizes WOFF2 by its signature and overwrites the destination on success.
 
 ```sh
 cargo run --release --locked --example convert -- tests/fixtures/Abel-Regular.ttf target/Abel.woff2
 cargo run --release --locked --example convert -- target/Abel.woff2 target/Abel.ttf
 ```
 
-Use `encode_with_options` to set Brotli quality (default 11), and `decode_with_limits` for custom limits. The encoder streams table slices directly into Brotli. The decoder borrows unchanged tables from the inflated stream until it writes the output. Default ceilings are 256 MiB input, 256 MiB intermediate table stream, 128 MiB decoded font, and 512 MiB encoded font. These are byte-stream limits, not process RSS budgets. Collections and WOFF1 are outside the single-font API. Extended metadata and private blocks are not part of the returned sfnt.
+## Quality and limits
 
-The codec implements the WOFF2 container, TrueType glyph and location transformations, and horizontal metric transformations. CFF/CFF2 outlines and variable font tables pass through the container. Decoding regenerates sfnt checksums and can change table layout.
+`encode` uses Brotli quality 11. For faster iteration, choose a lower quality from 0 through 11. Use `decode_with_limits` when the caller has a smaller output budget.
 
-Development candidate for 0.1.0. The five-font test corpus produced 12,657,052 bytes with Rust and 12,656,428 bytes with Google. See [validation](VALIDATION.md) for the individual fonts, browser checks, conformance, speed and memory measurements.
+```rust
+use woff2_rs::{EncodeOptions, Error, Limits, decode_with_limits, encode_with_options};
 
+fn round_trip(font: &[u8]) -> Result<Vec<u8>, Error> {
+    let limits = Limits { decoded: 32 * 1024 * 1024, ..Limits::default() };
+    let options = EncodeOptions { quality: 5, limits };
+    let compressed = encode_with_options(font, &options)?;
+    decode_with_limits(&compressed, &limits)
+}
+```
+
+| Limit | Default | Applies to |
+| --- | ---: | --- |
+| `input` | 256 MiB | Source bytes in both directions |
+| `intermediate` | 256 MiB | Uncompressed WOFF2 table stream in both directions |
+| `encoded` | 512 MiB | WOFF2 output including header and padding |
+| `decoded` | 128 MiB | Reconstructed sfnt including directory and padding |
+
+These inclusive limits apply to byte streams. Budget additional memory for the caller's buffers, Brotli, and glyph reconstruction. Conversion only checks the font structures that the codec processes.
+
+## Format support
+
+| Input | Behavior |
+| --- | --- |
+| TrueType (`.ttf`) | Encodes `glyf`, `loca` and horizontal metrics with WOFF2 transforms where applicable |
+| OpenType (`.otf`) | Preserves CFF and CFF2 outlines |
+| Variable fonts | Preserves variation tables |
+| Single-font WOFF2 | Reconstructs the original sfnt flavor |
+| WOFF1, TTC and OTC collections | Unsupported |
+
+A round trip can change table order, glyph representation, checksums and padding. Encoding removes `DSIG`. Decoding omits WOFF2 extended metadata and private data. The library does not subset fonts or convert between outline formats.
+
+## Compatibility
+
+Within 0.1.x, the four public functions, the public fields of `Limits` and `EncodeOptions`, and construction via struct literals remain compatible. New configuration that would break existing literals requires a new type or a breaking release. Match `Error` with a wildcard arm because the enum is non-exhaustive. Diagnostic text and compressed bytes can change between releases.
+
+Run `cargo doc --no-deps --open` for the API reference. See the [changelog](CHANGELOG.md) for release notes.
+
+## Validation
+
+At quality 11, the five-font corpus produced 12,657,052 bytes with this crate and 12,656,428 bytes with the Google reference encoder. The [validation report](VALIDATION.md) covers per-font measurements, W3C cases, browser loading and cross-decoding. These measurements depend on the fonts and machine.
+
+## Licenses
+
+The Rust code and the generated `short-loca-max.woff2` test fixture use the [MIT license](LICENSE). The original Font Converter contributors notice is retained.
+
+The following test fonts are distributed under the SIL Open Font License 1.1. Their copyright and reserved name notices are included in the package.
+
+| Files in `tests/fixtures/` | Copyright | Reserved font name | License |
+| --- | --- | --- | --- |
+| `Abel-Regular.ttf`, `Abel.google.woff2` | 2011 Matthew Desmond | Abel | [Abel OFL](tests/fixtures/Abel-OFL.txt) |
+| `SourceCodePro-Regular.otf` | 2023 Adobe | Source | [Source Code Pro OFL](tests/fixtures/SourceCodePro-LICENSE.txt) |

@@ -1,5 +1,7 @@
 name: codec
 on: [push, pull_request]
+permissions:
+  contents: read
 jobs:
   native:
     strategy:
@@ -14,6 +16,25 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check public API documentation
+        env:
+          RUSTDOCFLAGS: "-D warnings -D missing_docs"
+        run: cargo doc --locked --no-deps
+      - name: Build and verify the crate archive
+        run: cargo package --locked
+      - name: Test the unpacked crate, including examples and font notices
+        run: |
+          cd target/package/woff2-rs-*/
+          for file in LICENSE README.md CHANGELOG.md VALIDATION.md tests/fixtures/Abel-OFL.txt tests/fixtures/SourceCodePro-LICENSE.txt; do
+            test -s "$file"
+          done
+          cargo test --locked
+          cargo check --locked --examples
   msrv:
     runs-on: ubuntu-latest
     steps:

@@ -30,7 +30,7 @@ The initial sequential CJK timings above varied substantially. The baseline alon
 | Peak working set (MiB) | 121.9 | 106.3 |
 | WOFF2 bytes | 11,423,140 | 11,423,140 |
 
-[Raw samples](qa/results/cjk-encode.json) include the four measured pairs and separate exploratory runs with other builds active. All baseline and updated outputs matched byte for byte. A smaller Brotli window increased the output by 376,684 bytes. Changing block sizes also changed the encoded bytes without a consistent elapsed-time improvement. The shipping build keeps the original window, default block size and quality.
+[Raw samples](https://github.com/MDfox-ChaosZone/woff2-rs/blob/main/qa/results/cjk-encode.json) include the four measured pairs and separate exploratory runs with other builds active. All baseline and updated outputs matched byte for byte. A smaller Brotli window increased the output by 376,684 bytes. Changing block sizes also changed the encoded bytes without a consistent elapsed-time improvement. The shipping build keeps the original window, default block size and quality.
 
 To repeat the paired check, build each version using the release command above, then run the following from the newer checkout with the Python dependencies installed. Supply the path of the baseline example as the first argument. The script checks every output against the same SHA-256 digest and prints the individual measurements and medians.
 
@@ -59,11 +59,11 @@ The W3C suite passed 14 authoring-tool cases, 161 decoder cases, and 297 user-ag
 
 ## Reproduce
 
+Run the following steps from a [repository checkout](https://github.com/MDfox-ChaosZone/woff2-rs). The crate archive includes the Rust tests and their fixtures. The larger corpus and Python scripts are kept in the repository.
+
 1. Run `cargo test --locked`, `cargo clippy --locked --all-targets -- -D warnings`, and `cargo build --locked --release --example convert`.
 2. Use Python 3.15 and install the Python dependencies with `python -m pip install -r qa/requirements.txt`. Run `python qa/corpus.py` and `python qa/conformance.py`. The latter builds the W3C authoring-tool, decoder and user-agent suites from pinned generators and records each expectation under `target/conformance/report.json`.
 3. Build the original Font Converter CLI with Google WOFF2 at `7b67e12355fe7da148db5c19d4261f0a498a9537` and Brotli at `db24a98aed38a16de78cc05ca15cdd8dc2a0d92d`. Use `cargo build --locked --release -p font-converter-cli` in the application checkout with those submodules initialized.
 4. Run `python qa/benchmark.py PATH_TO_GOOGLE_CLI`. It encodes five fonts at quality 11, decodes identical compressed inputs, warms up each implementation and alternates their measured runs. Durations include process startup and file I/O. Peak working set on Windows is collected per child process; other systems sample RSS. The sum of Rust output sizes must be at most 103% of the reference sum.
 5. Run `python qa/cross.py PATH_TO_GOOGLE_CLI` to test both cross-implementation directions. The independent checks cover character maps, metrics, outlines, instructions, passthrough tables and sampled variable-font axis positions.
-
-
 6. Install Playwright with `python -m pip install playwright==1.66.1`, then run `python -m playwright install chromium firefox` and `python qa/browser_fonts.py`. Run the native platform matrix and bounded libFuzzer job with the [CI workflow](https://github.com/MDfox-ChaosZone/woff2-rs/actions/workflows/check.yml).
