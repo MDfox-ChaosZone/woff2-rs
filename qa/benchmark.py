@@ -17,14 +17,18 @@ import psutil
 from corpus import DATA, FONTS, ROOT, fetch
 
 
-def measure(args):
+def measure(args, *, include_cpu=False):
     started = time.perf_counter()
     with psutil.Popen(
         [str(a) for a in args], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
     ) as proc:
         peak = 0
+        cpu_seconds = 0.0
         while proc.poll() is None:
             try:
+                if include_cpu:
+                    cpu = proc.cpu_times()
+                    cpu_seconds = cpu.user + cpu.system
                 info = proc.memory_info()
                 peak = max(peak, getattr(info, "peak_wset", info.rss))
             except psutil.NoSuchProcess:
@@ -32,7 +36,10 @@ def measure(args):
             time.sleep(0.002)
         if proc.returncode:
             raise RuntimeError(proc.stderr.read().decode(errors="replace"))
-    return [time.perf_counter() - started, peak]
+    elapsed = time.perf_counter() - started
+    if include_cpu:
+        return {"seconds": elapsed, "cpu_seconds": cpu_seconds, "peak_bytes": peak}
+    return [elapsed, peak]
 
 
 def main():

@@ -1,0 +1,153 @@
+{
+  "baseline": "fa721ec",
+  "candidate": "aacba77",
+  "font": "NotoSansCJKsc.otf",
+  "rustc": "1.101.0",
+  "platform": "Windows x86_64",
+  "quality": 11,
+  "sha256": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d",
+  "medians": {
+    "baseline": {
+      "seconds": 35.172423649994016,
+      "cpu_seconds": 30.8203125,
+      "peak_bytes": 127797248.0
+    },
+    "candidate": {
+      "seconds": 34.26418835000368,
+      "cpu_seconds": 30.484375,
+      "peak_bytes": 111489024.0
+    }
+  },
+  "pairs": {
+    "baseline": [
+      {
+        "seconds": 38.707829299994046,
+        "cpu_seconds": 31.671875,
+        "peak_bytes": 127762432
+      },
+      {
+        "seconds": 31.637017999993986,
+        "cpu_seconds": 30.484375,
+        "peak_bytes": 127815680
+      },
+      {
+        "seconds": 28.92903959999967,
+        "cpu_seconds": 28.15625,
+        "peak_bytes": 127856640
+      },
+      {
+        "seconds": 38.89260849999846,
+        "cpu_seconds": 31.15625,
+        "peak_bytes": 127778816
+      }
+    ],
+    "candidate": [
+      {
+        "seconds": 37.30957589999889,
+        "cpu_seconds": 31.484375,
+        "peak_bytes": 111484928
+      },
+      {
+        "seconds": 31.218800800008466,
+        "cpu_seconds": 30.125,
+        "peak_bytes": 111493120
+      },
+      {
+        "seconds": 28.430022899992764,
+        "cpu_seconds": 27.671875,
+        "peak_bytes": 111521792
+      },
+      {
+        "seconds": 38.460682199991425,
+        "cpu_seconds": 30.84375,
+        "peak_bytes": 111452160
+      }
+    ]
+  },
+  "exploratory": {
+    "with_dependency_control": [
+      {
+        "round": 0,
+        "bin": "base",
+        "wall": 47.594,
+        "cpu": 33.328,
+        "cycles": 126821075519,
+        "peak": 121.9,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      },
+      {
+        "round": 0,
+        "bin": "final",
+        "wall": 46.891,
+        "cpu": 33.234,
+        "cycles": 125431739926,
+        "peak": 106.32,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      },
+      {
+        "round": 1,
+        "bin": "final",
+        "wall": 27.87,
+        "cpu": 27.234,
+        "cycles": 103594533632,
+        "peak": 106.33,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      },
+      {
+        "round": 1,
+        "bin": "base",
+        "wall": 28.273,
+        "cpu": 27.609,
+        "cycles": 105239850487,
+        "peak": 121.96,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      }
+    ],
+    "with_block_size_trials": [
+      {
+        "round": 0,
+        "bin": "base",
+        "wall": 30.26,
+        "cpu": 28.5,
+        "cycles": 107771426528,
+        "peak": 121.93,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      },
+      {
+        "round": 0,
+        "bin": "final",
+        "wall": 29.753,
+        "cpu": 28.219,
+        "cycles": 106586557073,
+        "peak": 106.37,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      },
+      {
+        "round": 1,
+        "bin": "final",
+        "wall": 38.316,
+        "cpu": 31.766,
+        "cycles": 119392886064,
+        "peak": 106.27,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      },
+      {
+        "round": 1,
+        "bin": "base",
+        "wall": 40.476,
+        "cpu": 31.844,
+        "cycles": 121205613630,
+        "peak": 121.89,
+        "size": 11423140,
+        "hash": "12a0b0c3dbae58e71b56f73cafd6a71b8a9ec8fbd115dbeb2f568427385e138d"
+      }
+    ]
+  }
+}
