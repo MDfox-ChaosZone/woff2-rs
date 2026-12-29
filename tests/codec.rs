@@ -1,3 +1,6 @@
+mod support;
+
+use support::Font;
 use woff2_rs::{EncodeOptions, Error, Limits, decode, decode_with_limits, encode_with_options};
 const TTF: &[u8] = include_bytes!("fixtures/Abel-Regular.ttf");
 const OTF: &[u8] = include_bytes!("fixtures/SourceCodePro-Regular.otf");
@@ -5,16 +8,14 @@ const GOOGLE: &[u8] = include_bytes!("fixtures/Abel.google.woff2");
 
 #[test]
 fn decode_external_short_loca_at_maximum_offset() {
-    use ttf_parser::{Face, GlyphId, Tag};
-
     let restored = decode(include_bytes!("fixtures/short-loca-max.woff2")).unwrap();
-    let face = Face::parse(&restored, 0).unwrap();
-    let raw = face.raw_face();
-    let head = raw.table(Tag::from_bytes(b"head")).unwrap();
+    let face = Font::parse(&restored);
+    let head = face.table(b"head");
     assert_eq!(&head[50..52], &[0, 0], "preserve the declared short format");
-    let loca = raw.table(Tag::from_bytes(b"loca")).unwrap();
-    let glyf = raw.table(Tag::from_bytes(b"glyf")).unwrap();
-    assert_eq!(loca.len(), (usize::from(face.number_of_glyphs()) + 1) * 2);
+    let loca = face.table(b"loca");
+    let glyf = face.table(b"glyf");
+    assert_eq!(face.glyphs(), 5959);
+    assert_eq!(loca.len(), (face.glyphs() + 1) * 2);
     assert_eq!(glyf.len(), 131070);
 
     // Empty .notdef, 5955 squares and three triangles. The last offset
@@ -33,12 +34,10 @@ fn decode_external_short_loca_at_maximum_offset() {
         );
     }
     assert_eq!(end, glyf.len());
-    assert_eq!(face.glyph_index('B'), Some(GlyphId(5958)));
-    let bounds = face.glyph_bounding_box(GlyphId(5958)).unwrap();
-    assert_eq!(
-        (bounds.x_min, bounds.y_min, bounds.x_max, bounds.y_max),
-        (0, 0, 64, 64)
-    );
+    assert_eq!(face.bmp_glyph(b'A' as u16), 1);
+    assert_eq!(face.bmp_glyph(b'B' as u16), 5958);
+    assert_eq!(face.outline(0), None);
+    assert_eq!(face.outline(5958).unwrap().bounds, [0, 0, 64, 64]);
 }
 fn fast(font: &[u8]) -> Vec<u8> {
     encode_with_options(
@@ -56,16 +55,9 @@ fn single_fonts_and_reference_decode() {
         let compressed = fast(font);
         assert_eq!(compressed, fast(font));
         let restored = decode(&compressed).unwrap();
-        let a = ttf_parser::Face::parse(font, 0).unwrap();
-        let b = ttf_parser::Face::parse(&restored, 0).unwrap();
-        assert_eq!(b.number_of_glyphs(), a.number_of_glyphs());
-        for index in 0..a.number_of_glyphs() {
-            let id = ttf_parser::GlyphId(index);
-            assert_eq!(a.glyph_hor_advance(id), b.glyph_hor_advance(id));
-            assert_eq!(a.glyph_bounding_box(id), b.glyph_bounding_box(id));
-        }
+        Font::parse(font).assert_matches(&Font::parse(&restored));
     }
-    ttf_parser::Face::parse(&decode(GOOGLE).unwrap(), 0).unwrap();
+    Font::parse(TTF).assert_matches(&Font::parse(&decode(GOOGLE).unwrap()));
 }
 #[test]
 fn limits_and_header_contract() {

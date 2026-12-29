@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Remove the external font parser from the Rust tests. Check fixture outlines, metrics, and CFF data independently of the codec, and compare glyph bounds with FontTools in CI.
+
 ## 0.1.0
 
 Initial Git release of the single-font WOFF2 codec. Requires Rust 1.85 or newer.

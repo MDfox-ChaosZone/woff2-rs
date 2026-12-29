@@ -11,6 +11,7 @@ import sys
 from pathlib import Path
 from urllib.request import urlopen
 
+from fontTools.pens.boundsPen import BoundsPen
 from fontTools.ttLib import TTFont
 from fontTools.ttLib.sfnt import calcChecksum
 from semantics import verify
@@ -92,6 +93,24 @@ def check_auth(name, source):
     verify(source, restored)
 
 
+def check_bundled_fonts():
+    for name in ("Abel-Regular.ttf", "SourceCodePro-Regular.otf"):
+        source = ROOT / "tests/fixtures" / name
+        compressed = OUT / (name + ".woff2")
+        restored = OUT / name
+        if not run(source, compressed) or not run(compressed, restored):
+            raise AssertionError(f"Round trip failed for {name}")
+        verify(source, restored)
+        with TTFont(source) as original, TTFont(restored) as decoded:
+            left, right = original.getGlyphSet(), decoded.getGlyphSet()
+            for glyph in original.getGlyphOrder():
+                a, b = BoundsPen(left), BoundsPen(right)
+                left[glyph].draw(a)
+                right[glyph].draw(b)
+                assert a.bounds == b.bounds, (name, glyph, a.bounds, b.bounds)
+            print(name, len(left), "glyph bounds checked")
+
+
 def main():
     if not SUITE.exists():
         subprocess.run(
@@ -107,6 +126,7 @@ def main():
     generators = SUITE / "generators"
     sys.path.insert(0, str(generators))
     OUT.mkdir(parents=True, exist_ok=True)
+    check_bundled_fonts()
     report = {}
     for suite in ("AuthoringTool", "Decoder", "UserAgent"):
         with contextlib.redirect_stdout(io.StringIO()):

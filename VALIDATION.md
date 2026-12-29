@@ -2,6 +2,12 @@
 
 The release corpus is specified by immutable upstream Git revisions in `qa/corpus.py` and SHA-256 digests in `qa/SHA256SUMS`. Abel, Source Code Pro, Recursive, Source Serif 4 and Noto Sans CJK use the SIL Open Font License. The two small fixtures and their license notices are in `tests/fixtures`. The Google-compressed Abel fixture uses the same license.
 
+## Bundled fixture checks
+
+`cargo test --locked` runs the bundled font checks with a test-only Rust reader and no Cargo development dependencies. It checks character mapping at the short `loca` boundary, compares horizontal metrics and decodes the simple TrueType outlines in the fixtures. It compares the complete CFF table byte for byte, including shared subroutines. The reader is scoped to these fixtures.
+
+The separate `python qa/conformance.py` run also draws all glyphs of the original and restored Abel and Source Code Pro fonts with FontTools and compares their bounds. These checks run before the W3C cases and are separate from the case count.
+
 ## Local comparison on 2026-12-26
 
 Compared the release example from `fa721ec` with the table streaming implementation on Windows x64 using Rust 1.101.0, Brotli quality 11 and the same five source files. The two builds produced **byte-identical WOFF2 files for all five fonts**. Decoding the same five Google files also gave byte-identical sfnt results. This is a corpus check, not a promise of binary stability across fonts, targets or Brotli versions.
